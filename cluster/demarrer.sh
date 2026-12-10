@@ -13,8 +13,10 @@ case "${1:-}" in
     hdfs --daemon start namenode
     yarn --daemon start resourcemanager
     "$SPARK_HOME"/sbin/start-master.sh
-    # Le serveur d'historique MapReduce écrit dans HDFS : il attend la sortie du safe mode
-    (hdfs dfsadmin -safemode wait \
+    # Le serveur d'historique MapReduce écrit dans HDFS : il attend la sortie du safe mode.
+    # Juste après le lancement, le NameNode n'écoute pas encore : « safemode wait » échoue
+    # (Connection refused) et doit être relancé jusqu'à ce qu'il réponde.
+    (until hdfs dfsadmin -safemode wait >/dev/null 2>&1; do sleep 2; done \
       && hdfs dfs -mkdir -p /tmp /user/spark \
       && hdfs dfs -chmod 1777 /tmp \
       && mapred --daemon start historyserver) &
@@ -29,6 +31,10 @@ case "${1:-}" in
     # machine. Son driver tourne ici. L'allocation dynamique rend au master les cœurs inactifs,
     # pour qu'un spark-submit lancé depuis ce conteneur les obtienne ; le parallélisme par défaut
     # reste celui des 6 cœurs du cluster, même quand aucun executor n'est encore lancé.
+    # Sur une machine lente, le master Spark peut mettre plus d'une minute à écouter : le serveur
+    # abandonne après trois essais (« All masters are unresponsive ») et s'arrête. Il attend donc
+    # que le port 7077 du master réponde avant de démarrer.
+    until (echo > /dev/tcp/master/7077) 2>/dev/null; do sleep 2; done
     "$SPARK_HOME"/sbin/start-connect-server.sh \
       --name spark-connect \
       --conf spark.default.parallelism=6 \

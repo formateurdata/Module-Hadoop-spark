@@ -1,9 +1,10 @@
-# Cluster du module : un maître, trois travailleurs, un client.
+# Cluster du module : un maître, trois travailleurs, un client, et JupyterLab.
 # Chaque conteneur joue le rôle d'une machine du cluster.
 #   master   NameNode (HDFS), ResourceManager (YARN), historique MapReduce, master Spark
 #   workerN  DataNode (HDFS), NodeManager (YARN), worker Spark
 #   client   serveur Spark Connect pour les notebooks, commandes hdfs / mapred / spark-submit ;
 #            les drivers Spark y tournent
+#   jupyter  JupyterLab, pour ouvrir les notebooks sans installer Python sur la machine
 name: bigdata
 
 x-noeud: &noeud
@@ -61,6 +62,25 @@ services:
       - "127.0.0.1:4040:4040"    # interface du serveur Spark Connect
     volumes:
       - ./:/cours
+
+  # JupyterLab avec les bibliothèques des TP : les notebooks s'y ouvrent tels quels, comme sur la
+  # machine de l'étudiant. Le socket Docker lui permet de lancer docker compose (fonction cluster()
+  # des notebooks) : ce conteneur pilote donc tout Docker sur la machine, d'où le port réservé à
+  # 127.0.0.1.
+  jupyter:
+    image: goldencollar/jupyter-bigdata:4.6.7
+    build:
+      context: .
+      dockerfile: jupyter/Dockerfile
+    hostname: jupyter
+    depends_on: [client]
+    environment:
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:-}   # vide : jeton aléatoire, lisible dans les logs
+    ports:
+      - "127.0.0.1:8888:8888"    # JupyterLab
+    volumes:
+      - ./:/cours
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   master:
