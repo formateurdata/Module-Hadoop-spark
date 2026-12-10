@@ -22,3 +22,7 @@ supports = [
     "python-pptx==1.0.2",
     "reportlab==5.1.0",
 ]
+# Conteneur jupyter du docker-compose.yml : JupyterLab, avec les bibliothèques du groupe tp
+jupyter = [
+    "jupyterlab==4.6.7",
+]

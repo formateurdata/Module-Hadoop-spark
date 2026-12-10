@@ -3,13 +3,15 @@
 Module Bac+5 Data Analytics et Big Data, Institut GoldenCollar. Enseignant : Mouaad AGOURRAM.
 
 Le module tourne sur un cluster Hadoop et Spark lancé avec Docker Compose sur la machine de
-chaque étudiant : cinq conteneurs, chacun dans le rôle d'une machine du cluster.
+chaque étudiant : cinq conteneurs, chacun dans le rôle d'une machine du cluster, et un sixième
+pour JupyterLab.
 
 | Conteneur | Rôle | Interfaces |
 |---|---|---|
 | `master` | NameNode (HDFS), ResourceManager (YARN), historique MapReduce, master Spark | 9870, 8088, 19888, 8080 |
 | `worker1` à `worker3` | DataNode, NodeManager, worker Spark (2 cœurs, 2 Go chacun) | aucune |
 | `client` | Serveur Spark Connect, commandes `hdfs`, `mapred`, `spark-submit` ; les drivers Spark y tournent | 15002, 4040 |
+| `jupyter` | JupyterLab avec les bibliothèques des TP, pour ouvrir les notebooks sans installer Python | 8888 |
 
 Une seule image, construite par `cluster/Dockerfile` : Spark 4.1.3 (image officielle
 `apache/spark`, Java 17, Python 3.10) et Hadoop 3.5.0, dont l'archive est vérifiée par sa somme
@@ -35,7 +37,7 @@ Depuis ce dossier :
 docker compose up -d --build                       # construit l'image (la première fois) et démarre
 docker compose exec client hdfs dfsadmin -report   # attendu : Live datanodes (3)
 docker compose exec client yarn node -list         # attendu : Total Nodes:3
-docker compose ps                                  # état des cinq conteneurs
+docker compose ps                                  # état des six conteneurs
 docker compose logs -f master                      # journaux d'un nœud
 
 docker compose stop                                # arrête, garde les données HDFS
@@ -55,7 +57,35 @@ Ce n'est pas un réglage de production.
 
 ## Notebooks des TP
 
-Les notebooks tournent sur votre machine, dans votre environnement Python, hors du cluster :
+Deux façons de les ouvrir, au choix.
+
+**Dans JupyterLab, sans rien installer** : JupyterLab écoute sur le port 8888, protégé par un jeton
+qui change à chaque démarrage du conteneur. La commande suivante affiche l'adresse complète, jeton
+compris :
+
+```bash
+docker compose logs jupyter | grep token=
+# jupyter-1  | JupyterLab : http://localhost:8888/lab?token=<48 caractères>
+```
+
+Ouvrez cette adresse dans le navigateur, puis le notebook dans `seanceN/tp/`, avec le noyau
+Python 3 proposé. Utilisez `localhost` ou `127.0.0.1` dans l'adresse : JupyterLab refuse les autres
+noms. Le conteneur `jupyter` contient
+Python 3.13 et les bibliothèques des groupes `tp` et `jupyter` de `pyproject.toml`, aux versions de
+`uv.lock` (image construite par `jupyter/Dockerfile`). Le dossier du module y est monté sous
+`/cours` : les fichiers que vous enregistrez arrivent dans ce dossier, sur votre machine. Les
+notebooks s'y exécutent sans modification :
+
+- leurs adresses `localhost` (Spark Connect, interfaces web) sont relayées vers les conteneurs
+  `client` et `master` ;
+- leur fonction `cluster()` lance `docker compose`, grâce au socket Docker de la machine monté dans
+  le conteneur. Ce conteneur peut donc piloter tout Docker sur votre machine : c'est pour cela que
+  son port n'est ouvert qu'à `127.0.0.1` et que son jeton est aléatoire. Pour garder le même jeton
+  d'un démarrage à l'autre, créez à côté de `docker-compose.yml` un fichier `.env` contenant
+  `JUPYTER_TOKEN=` suivi d'un jeton de votre choix, long et que vous seul connaissez, puis relancez
+  `docker compose up -d`.
+
+**Sur votre machine, dans votre environnement Python** : les notebooks tournent hors du cluster.
 
 - Spark passe par **Spark Connect** : le serveur tourne dans le conteneur `client`, le notebook
   n'embarque que le client Python `pyspark-client`, sans Java ;
@@ -92,12 +122,14 @@ cluster ne doit pas être joignable depuis le réseau de l'école.
 | http://localhost:19888 | Historique MapReduce : jobs terminés, compteurs, tâches |
 | http://localhost:8080 | Master Spark : workers, applications en cours et terminées |
 | http://localhost:4040 | Serveur Spark Connect : onglet Connect (sessions et requêtes des notebooks), jobs, SQL |
+| http://localhost:8888 | JupyterLab : notebooks des TP ; l'adresse avec son jeton est donnée par `docker compose logs jupyter \| grep token=` |
 
 ## Organisation
 
 ```
 docker-compose.yml        le cluster
 cluster/                  image et configuration
+jupyter/                  image de JupyterLab
 pyproject.toml            versions épinglées des outils (uv)
 seanceN/demo_<sujet>/     démo de la séance, avec son README
 seanceN/tp/               énoncé et correction du TP (notebooks, exécutés sur votre machine)
@@ -114,7 +146,11 @@ syllabus/                 syllabus du module
   `docker compose ps` montre lequel, `docker compose logs worker2` donne la raison. Le plus
   souvent, Docker manque de mémoire : augmentez-la dans les réglages de Docker Desktop.
 - **L'historique MapReduce (19888) ne répond pas juste après le démarrage** : il démarre une fois
-  que HDFS est sorti du safe mode, environ 20 secondes après le master. Attendez, puis rechargez.
+  que HDFS est sorti du safe mode, environ une minute après le master. Attendez, puis rechargez.
+  S'il ne répond toujours pas après deux minutes, votre image date d'avant le correctif de
+  `cluster/demarrer.sh` (rencontré pendant la préparation : le script demandait l'état du safe mode
+  avant que le NameNode écoute, recevait `Connection refused`, et ne lançait jamais l'historique).
+  Reconstruisez-la : `docker compose up -d --build`.
 - **La capacité HDFS annoncée (quelques To) dépasse votre disque** : les trois DataNodes écrivent
   sur le même disque, celui de Docker, et chacun en annonce la taille entière. C'est attendu.
 - **Les fichiers déposés dans HDFS ont disparu** : `docker compose down -v` supprime les volumes.
@@ -123,6 +159,15 @@ syllabus/                 syllabus du module
   joignable, et le client réessaie pendant plusieurs minutes avant d'abandonner. Vérifiez que le
   conteneur `client` tourne (`docker compose ps`) et que le serveur a démarré :
   `docker compose logs client | grep "Spark Connect server started"`.
+- **`docker compose logs client` affiche `Failed to connect to master master:7077`, puis
+  `All masters are unresponsive! Giving up`** : rencontré sur un PC Windows (WSL2). Le serveur
+  Spark Connect a démarré avant que le master Spark écoute, a abandonné après une minute et s'est
+  arrêté. Une fois que http://localhost:8080 affiche les 3 workers, relancez-le :
+  `docker compose restart client`. Pour ne plus le voir, reconstruisez l'image
+  (`docker compose up -d --build`) : `cluster/demarrer.sh` attend désormais le master.
+- **`Bind for 127.0.0.1:8888 failed: port is already allocated`** : un Jupyter tourne déjà sur votre
+  machine. Arrêtez-le, ou publiez JupyterLab sur un autre port dans `docker-compose.yml`, par
+  exemple `"127.0.0.1:18888:8888"`.
 - **`[JVM_ATTRIBUTE_NOT_SUPPORTED] Attribute rdd is not supported in Spark Connect`** (ou
   `sparkContext`) : l'API RDD ne passe pas par Spark Connect. Exprimez le calcul avec les
   DataFrames, par exemple `F.spark_partition_id()` pour connaître les partitions.

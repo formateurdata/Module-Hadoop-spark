@@ -1,0 +1,5 @@
+# Construction de l'image jupyter (contexte : la racine du module) : seuls ces fichiers sont envoyés
+*
+!pyproject.toml
+!uv.lock
+!jupyter/
