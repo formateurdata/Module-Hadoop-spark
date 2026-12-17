@@ -168,6 +168,12 @@ syllabus/                 syllabus du module
 - **`Bind for 127.0.0.1:8888 failed: port is already allocated`** : un Jupyter tourne déjà sur votre
   machine. Arrêtez-le, ou publiez JupyterLab sur un autre port dans `docker-compose.yml`, par
   exemple `"127.0.0.1:18888:8888"`.
+- **`IndexError: 1` sur `Path.cwd().parents[1]`, dans la préparation d'un TP** : le noyau a démarré à la
+  racine du module (`/cours`) et non dans `seanceN/tp/`. Rencontré en connectant VS Code au JupyterLab du
+  cluster. Les TP retrouvent désormais la racine eux-mêmes : récupérez leur dernière version (`git pull`).
+- **`CalledProcessError` sur `docker compose ... cp`, dans la préparation d'un TP** : la copie vers `/tmp` du
+  conteneur `client` a échoué. Les TP 4, 5 et 6 ne passent plus par cette copie et envoient les fichiers
+  directement à HDFS : récupérez leur dernière version.
 - **`[JVM_ATTRIBUTE_NOT_SUPPORTED] Attribute rdd is not supported in Spark Connect`** (ou
   `sparkContext`) : l'API RDD ne passe pas par Spark Connect. Exprimez le calcul avec les
   DataFrames, par exemple `F.spark_partition_id()` pour connaître les partitions.
